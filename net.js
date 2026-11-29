@@ -171,3 +171,9 @@ export function makeNet() {
   try { const q = new URLSearchParams(location.search).get('server'); if (q && /^wss?:\/\//.test(q)) url = q; } catch (e) {}
   return url ? new CloudNet(url) : new LocalNet();
 }
+// ゲームを開いたとき・試合のあとに「来たよ」をサーバーに知らせる（管理画面の一覧用。警告があればここで受け取る）
+export function sayHi(me) {
+  if (!SERVER_URL || !me.did) return Promise.resolve({});
+  const u = SERVER_URL.replace(/^ws/, 'http').replace(/\/ws$/, '/seen');
+  return fetch(u, { method: 'POST', body: JSON.stringify({ did: me.did, name: me.name, rp: me.rp }) }).then(r => r.json()).catch(() => ({}));
+}

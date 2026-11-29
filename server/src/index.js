@@ -16,6 +16,12 @@ const READY_MS = T.ready * 1000 + 300, INTRO_MS = T.intro * 1000, JUDGE_OK_MS = 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === '/seen') {   // ゲームを開いたら「来たよ」を知らせる（ひとりで練習だけの人も管理画面に出すため）
+      const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'content-type': 'application/json' };
+      if (req.method !== 'POST') return new Response('{}', { headers: cors });
+      const res = await env.HUB.get(env.HUB.idFromName('main')).fetch(req);
+      return new Response(await res.text(), { headers: cors });
+    }
     if (url.pathname === '/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket で接続してください', { status: 426 });
       return env.HUB.get(env.HUB.idFromName('main')).fetch(req);
@@ -53,7 +59,15 @@ export class Hub {
     });
   }
 
-  fetch(req) {
+  async fetch(req) {
+    if (new URL(req.url).pathname === '/seen') {
+      let m = {}; try { m = JSON.parse(await req.text()); } catch (_) {}
+      const r = this.touch(String(m.did || ''), m.name, m.rp, req.headers.get('CF-Connecting-IP') || '');
+      if (!r) return new Response('{}');
+      const out = { banned: this.isBanned({ did: r.did, ip: r.ip }) };
+      if (r.pendingWarn) { r.pendingWarn = false; out.warn = true; this.saveRec(r); }
+      return new Response(JSON.stringify(out));
+    }
     const pair = new WebSocketPair(), [client, ws] = [pair[0], pair[1]];
     ws.accept();
     const cl = { id: this.nextId++, ws, name: 'ななし', rp: 0, room: null, game: null, seat: -1, did: '', ip: req.headers.get('CF-Connecting-IP') || '',
@@ -90,6 +104,15 @@ export class Hub {
     for (const [k, v] of Object.entries(this.bans.did)) if (!v.until || v.until > now) bans.push({ kind: 'did', key: k, name: v.name, at: v.at, until: v.until || 0 });
     for (const [k, v] of Object.entries(this.bans.ip)) if (v.until > now) bans.push({ kind: 'ip', key: k, name: v.name, at: v.at, until: v.until });
     return { t: 'list', players: players.slice(0, 300), total: players.length, bans };
+  }
+  // 一度来た人として覚える（管理画面に出す）
+  touch(did, name, rp, ip) {
+    did = did.replace(/[^\w-]/g, '').slice(0, 40); if (!did) return null;
+    const now = Date.now();
+    let r = this.recs.get(did);
+    if (!r) { r = { did, first: now, st: { ok: 0, ng: 0, hard: 0, late: 0, games: 0 }, warned: 0 }; this.recs.set(did, r); }
+    Object.assign(r, { name: cleanName(name), rp: Math.max(0, Math.min(5000, Math.floor(+rp || 0))), last: now }); if (ip) r.ip = ip;
+    this.saveRec(r); return r;
   }
   saveRec(r) { if (r) this.state.storage.put('p:' + r.did, r).catch(() => {}); }
   pushAdmin() { const m = this.adminList(); this.admins.forEach(a => this.send(a, m)); }
@@ -143,13 +166,9 @@ export class Hub {
         cl.name = cleanName(m.name); cl.rp = Math.max(0, Math.min(5000, Math.floor(+m.rp || 0)));
         cl.did = String(m.did || '').replace(/[^\w-]/g, '').slice(0, 40);
         if (this.isBanned(cl)) return this.kickBanned(cl);
-        if (cl.did) {   // 一度来た人として覚える（管理画面に出す）
-          const now = Date.now();
-          let r = this.recs.get(cl.did);
-          if (!r) { r = { did: cl.did, first: now, st: { ok: 0, ng: 0, hard: 0, late: 0, games: 0 }, warned: 0 }; this.recs.set(cl.did, r); }
-          Object.assign(r, { name: cl.name, rp: cl.rp, ip: cl.ip, last: now }); cl.st = r.st;
-          if (r.pendingWarn) { r.pendingWarn = false; this.send(cl, { t: 'warn' }); }
-          this.saveRec(r);
+        if (cl.did) {
+          const r = this.touch(cl.did, cl.name, cl.rp, cl.ip); cl.st = r.st;
+          if (r.pendingWarn) { r.pendingWarn = false; this.send(cl, { t: 'warn' }); this.saveRec(r); }
         }
         break;
       case 'find': if (cl.game) return; this.leaveRoom(cl); this.dequeue(cl); this.queue.push({ cl, t0: Date.now() }); this.startMatchTimer(); this.matchTick(); break;

@@ -261,7 +261,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { emblemSVG } from './emblem.js';
-import { makeNet, rankIdx, tierOf, rankName, TIERS, SUBS, TIER_COLORS, RP_PER, MAX_IDX, LV_MIX, mixForTiers, botParams, botBuzzAt, MAX_ROOM, ALL_LIMS, botAllPlan, rankStrength, ansLimit, CHARS_PER_SEC, T, BOT_FILL_SEC } from './net.js';
+import { makeNet, rankIdx, tierOf, rankName, TIERS, SUBS, TIER_COLORS, RP_PER, MAX_IDX, LV_MIX, mixForTiers, botParams, botBuzzAt, MAX_ROOM, ALL_LIMS, botAllPlan, rankStrength, ansLimit, CHARS_PER_SEC, T, BOT_FILL_SEC, sayHi } from './net.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1528,7 +1528,10 @@ net.on('end', m => {
 function showAlert(t, m) { $('alertT').textContent = t; $('alertM').innerHTML = m; $('alertBox').style.display = 'flex'; }
 $('alertOk').addEventListener('click', () => { $('alertBox').style.display = 'none'; });
 let banned = false;
-net.on('warn', () => showAlert('⚠ 警告', 'AIや検索などを使って答えている疑いがあります。<br>クイズは自分の力で答えてね。<br>続けるとオンライン対戦ができなくなります。'));
+const showWarn = () => showAlert('⚠ 警告', 'AIや検索などを使って答えている疑いがあります。<br>クイズは自分の力で答えてね。<br>続けるとオンライン対戦ができなくなります。');
+net.on('warn', showWarn);
+const hi = () => sayHi(ME_DATA).then(r => { if (r && r.warn) showWarn(); });
+hi();
 net.on('banned', () => { banned = true; showAlert('オンライン対戦が使えません', 'ルール違反のため、この端末ではオンライン対戦ができなくなりました。<br>ひとりで練習は今までどおり遊べます。'); });
 net.on('close', () => {
   const inGame = G.online && G.phase !== 'result' && G.phase !== 'menu';
@@ -1566,6 +1569,7 @@ function showLost(ms) {
 }
 const RP_GAIN = [40, 22, 6, -10]; // 1位〜4位（上がりやすく）
 function finishMatch() {
+  setTimeout(hi, 3000);   // 試合のあとにも「来たよ」（ランクや名前を新しくする）
   const myScore = G.scores[ME];
   const place = G.scores.filter(v => v > myScore).length + 1, st = G.st;
   STATS.games[G.mode]++; if (place === 1) STATS.wins++;

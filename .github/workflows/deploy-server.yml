@@ -1,0 +1,26 @@
+# サーバー（Cloudflare Worker）を自動で更新する。
+# main にサーバーや問題のファイルの変更が入ったら、自動で wrangler deploy する。
+# 1回だけ GitHub の Secrets に CLOUDFLARE_API_TOKEN を入れておく必要がある。
+name: サーバーを自動で更新
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', 'net.js', 'questions/**', '.github/workflows/deploy-server.yml']
+  workflow_dispatch:
+concurrency: deploy-server
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 準備
+        working-directory: server
+        run: npm install --no-audit --no-fund
+      - name: サーバーを更新
+        working-directory: server
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
